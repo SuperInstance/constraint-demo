@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Constraint Demo — Physics as Signal</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0a0f;--surface:#12121a;--border:#1e1e2e;
+  --text:#c8c8d4;--dim:#6a6a80;--accent:#00e5a0;
+  --red:#ff3355;--yellow:#ffcc00;--blue:#3399ff;
+  --mono:'SF Mono','Fira Code','Cascadia Code','JetBrains Mono',monospace;
+}
+html{font-size:14px}
+body{background:var(--bg);color:var(--text);font-family:var(--mono);line-height:1.5;padding:1rem;max-width:1200px;margin:0 auto}
+h1,h2,h3{color:var(--accent);margin:1.5rem 0 .75rem;font-weight:700;letter-spacing:-.02em}
+h1{font-size:1.8rem;text-align:center;border-bottom:1px solid var(--border);padding-bottom:.75rem}
+h1 span{color:var(--dim);font-weight:400;font-size:1rem}
+h2{font-size:1.3rem;display:flex;align-items:center;gap:.5rem}
+h2::before{content:'▍';color:var(--accent)}
+a{color:var(--blue);text-decoration:none}
+
+/* Panels */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:1rem;margin:1rem 0;overflow-x:auto}
+.panel-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem;flex-wrap:wrap;gap:.5rem}
+.status-badge{font-size:.75rem;padding:.15rem .5rem;border-radius:3px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.status-badge.synced{background:#00e5a022;color:var(--accent);border:1px solid var(--accent)}
+.status-badge.mismatch{background:#ff335522;color:var(--red);border:1px solid var(--red)}
+.status-badge.neutral{background:#3399ff22;color:var(--blue);border:1px solid var(--blue)}
+
+/* Grid layouts */
+.device-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.75rem}
+.hex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:.5rem}
+
+/* Device card */
+.device-card{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:.6rem;font-size:.8rem}
+.device-card .label{color:var(--dim);font-size:.65rem;text-transform:uppercase;letter-spacing:.08em}
+.device-card .value{font-size:1rem;font-weight:700;margin-top:.1rem}
+.device-card .value.pass{color:var(--accent)}
+.device-card .value.fail{color:var(--red)}
+.device-card .meta{color:var(--dim);font-size:.7rem;margin-top:.3rem}
+
+/* Toggle */
+.toggle-row{display:flex;gap:1rem;flex-wrap:wrap;margin:.75rem 0}
+.toggle-btn{background:var(--bg);border:1px solid var(--border);color:var(--dim);padding:.3rem .7rem;border-radius:3px;cursor:pointer;font-family:var(--mono);font-size:.75rem;transition:all .15s}
+.toggle-btn:hover{border-color:var(--accent);color:var(--text)}
+.toggle-btn.active-honest{border-color:var(--accent);color:var(--accent);background:#00e5a010}
+.toggle-btn.active-spoofed{border-color:var(--red);color:var(--red);background:#ff335510}
+
+/* Timeline SVG */
+.timeline-container{width:100%;margin:.75rem 0}
+.timeline-container svg{width:100%;height:auto}
+
+/* Confidence bar */
+.conf-bar{height:6px;background:var(--border);border-radius:3px;margin-top:.3rem;overflow:hidden}
+.conf-bar .fill{height:100%;border-radius:3px;transition:width .3s,background .3s}
+
+/* Compression stats */
+.stat-row{display:flex;gap:1.5rem;flex-wrap:wrap;margin:.5rem 0;font-size:.85rem}
+.stat-row .stat-label{color:var(--dim)}
+.stat-row .stat-val{font-weight:700}
+.stat-row .stat-val.green{color:var(--accent)}
+.stat-row .stat-val.yellow{color:var(--yellow)}
+
+/* Slider */
+.slider-row{display:flex;align-items:center;gap:.75rem;margin:.5rem 0}
+.slider-row input[type=range]{flex:1;accent-color:var(--accent)}
+.slider-row .angle-display{min-width:4rem;text-align:right;font-weight:700;color:var(--accent)}
+
+/* Snap viz */
+.snap-container{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.snap-box{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:.5rem;text-align:center}
+.snap-box h3{font-size:.8rem;margin:0 0 .3rem 0}
+.snap-box svg{width:100%;max-width:300px;height:auto}
+
+/* XOR viz */
+.xor-viz{display:flex;gap:1rem;margin:.5rem 0;flex-wrap:wrap;align-items:center}
+.xor-drive{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:.5rem .75rem;font-size:.75rem;min-width:60px;text-align:center}
+.xor-drive.parity{border-color:var(--yellow);color:var(--yellow)}
+.xor-drive.dead{border-color:var(--red);color:var(--red);opacity:.4;text-decoration:line-through}
+.xor-arrow{color:var(--dim);font-size:1.2rem}
+.xor-result{border-color:var(--accent)!important;color:var(--accent)!important;opacity:1!important;text-decoration:none!important}
+
+/* Responsive */
+@media(max-width:600px){
+  .snap-container{grid-template-columns:1fr}
+  .device-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  body{padding:.5rem}
+}
+</style>
+</head>
+<body>
+
+<h1>⚒ Constraint Demo <span>— physics as signal, in your browser</span></h1>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!-- SECTION 1: PHYSICS CLOCK VISUALIZER                    -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2>Physics Clock Visualizer</h2>
+<div class="panel" id="clock-panel">
+  <div class="panel-header">
+    <span style="color:var(--dim);font-size:.8rem">6 simulated devices running constraint evaluations</span>
+    <span class="status-badge neutral" id="clock-badge">WAITING</span>
+  </div>
+  <div class="device-grid" id="device-grid"></div>
+  <div class="timeline-container">
+    <svg id="timeline-svg" viewBox="0 0 800 100" preserveAspectRatio="xMidYMid meet"></svg>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!-- SECTION 2: REALITY PARITY CHECKER                      -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2>Reality Parity Checker</h2>
+<div class="panel" id="parity-panel">
+  <div class="panel-header">
+    <span style="color:var(--dim);font-size:.8rem">Toggle devices honest/spoofed — parity runs every 500ms</span>
+    <span class="status-badge neutral" id="parity-badge">IDLE</span>
+  </div>
+  <div class="toggle-row" id="parity-toggles"></div>
+  <div class="device-grid" id="parity-results"></div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!-- SECTION 3: FOLD COMPRESSION DEMO                       -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2>Fold Compression Demo</h2>
+<div class="panel" id="fold-panel">
+  <div class="panel-header">
+    <span style="color:var(--dim);font-size:.8rem">8 generators — click to evaluate in any order</span>
+  </div>
+  <div class="hex-grid" id="gen-grid"></div>
+  <div class="stat-row" id="fold-stats">
+    <div><span class="stat-label">Full state space: </span><span class="stat-val" id="fs-full">8! = 40,320</span></div>
+    <div><span class="stat-label">Generators needed: </span><span class="stat-val green" id="fs-gen">7</span></div>
+    <div><span class="stat-label">Compression: </span><span class="stat-val green" id="fs-ratio">5,760:1</span></div>
+    <div><span class="stat-label">Evaluated: </span><span class="stat-val" id="fs-eval">0 / 8</span></div>
+  </div>
+  <h3 style="font-size:.9rem;color:var(--dim);margin:.5rem 0 .3rem">XOR Parity Reconstruction</h3>
+  <div class="xor-viz" id="xor-viz"></div>
+  <div style="margin-top:.5rem">
+    <button class="toggle-btn" id="xor-kill-btn" style="font-size:.8rem">💀 Kill Drive 5</button>
+    <button class="toggle-btn" id="xor-rebuild-btn" style="font-size:.8rem;display:none">🔄 Rebuild from Parity</button>
+    <button class="toggle-btn" id="fold-reset-btn" style="font-size:.8rem;margin-left:.5rem">Reset</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!-- SECTION 4: SNAP LUT COMPARISON                         -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2>Snap LUT Comparison</h2>
+<div class="panel" id="snap-panel">
+  <div class="slider-row">
+    <span style="color:var(--dim);font-size:.8rem">Target angle:</span>
+    <input type="range" id="snap-slider" min="0" max="3600" value="0" step="1">
+    <span class="angle-display" id="snap-angle">0.0°</span>
+  </div>
+  <div class="stat-row" id="snap-stats">
+    <div><span class="stat-label">Pythagorean: </span><span class="stat-val" id="snap-pyth">48 directions</span></div>
+    <div><span class="stat-label">Eisenstein: </span><span class="stat-val green" id="snap-eis">402 directions</span></div>
+    <div><span class="stat-label">Density ratio: </span><span class="stat-val green" id="snap-ratio">8.4×</span></div>
+    <div><span class="stat-label">Pyth nearest: </span><span class="stat-val" id="snap-pyth-hit">—</span></div>
+    <div><span class="stat-label">Eis nearest: </span><span class="stat-val green" id="snap-eis-hit">—</span></div>
+    <div><span class="stat-label">Pyth margin: </span><span class="stat-val yellow" id="snap-pyth-margin">—</span></div>
+    <div><span class="stat-label">Eis margin: </span><span class="stat-val green" id="snap-eis-margin">—</span></div>
+  </div>
+  <div class="snap-container">
+    <div class="snap-box">
+      <h3 style="color:var(--yellow)">Pythagorean (48 dirs)</h3>
+      <svg id="snap-pyth-svg" viewBox="-105 -105 210 210" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <div class="snap-box">
+      <h3 style="color:var(--accent)">Eisenstein (402 dirs)</h3>
+      <svg id="snap-eis-svg" viewBox="-105 -105 210 210" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+</div>
+
+<footer style="text-align:center;color:var(--dim);font-size:.7rem;margin:2rem 0 1rem;border-top:1px solid var(--border);padding-top:1rem">
+  constraint-demo — zero deps, zero server, zero build step — Apache 2.0
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// UTILITY
+// ═══════════════════════════════════════════════════════════
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs={}) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+function lerp(a,b,t) { return a + (b - a) * t; }
+function clamp(v,lo,hi) { return Math.max(lo, Math.min(hi, v)); }
+function fmt(v, d=2) { return v.toFixed(d); }
+
+// ═══════════════════════════════════════════════════════════
+// SECTION 1: PHYSICS CLOCK
+// ═══════════════════════════════════════════════════════════
+const NUM_DEVICES = 6;
+const devices = [];
+const deviceColors = ['#00e5a0','#3399ff','#ff9900','#cc66ff','#ff3355','#00cccc'];
+const SPOOF_INDEX = -1; // none spoofed for section 1
+
+// Device model: eval_time is deterministic given temperature
+// eval_time = BASE + k * temperature + noise
+// Spoofed device: eval_time is random, doesn't follow thermal curve
+class SimDevice {
+  constructor(i) {
+    this.id = i;
+    this.name = `DEV-${i}`;
+    this.color = deviceColors[i % deviceColors.length];
+    this.baseEvalTime = 0.050 + i * 0.005; // 50-75ms base
+    this.thermalK = 0.0002 + i * 0.00003;
+    this.temperature = 45 + i * 5; // 45-70°C
+    this.evalTime = this.baseEvalTime;
+    this.constraintResult = 'PASS';
+    this.history = [];
+    this.phase = Math.random() * Math.PI * 2;
+  }
+  update(t) {
+    // Temperature follows a slow sinusoidal curve (simulating load)
+    this.temperature = 50 + 10 * Math.sin(t * 0.3 + this.phase) + i_mul(i => i * 2)(this.id);
+    // Honest eval time follows temperature deterministically
+    const thermalEval = this.baseEvalTime + this.thermalK * this.temperature;
+    const noise = (Math.sin(t * 7.3 + this.id * 1.7) * 0.001);
+    this.evalTime = thermalEval + noise;
+    this.constraintResult = this.evalTime < 0.080 ? 'PASS' : 'WARN';
+    this.history.push({ t, evalTime: this.evalTime, temp: this.temperature });
+    if (this.history.length > 200) this.history.shift();
+  }
+}
+function i_mul(fn) { return (function(idx) { return idx; }); } // identity helper
+
+// Init devices
+for (let i = 0; i < NUM_DEVICES; i++) devices.push(new SimDevice(i));
+
+// Build device cards
+const deviceGrid = $('#device-grid');
+devices.forEach(d => {
+  const card = document.createElement('div');
+  card.className = 'device-card';
+  card.id = `dc-${d.id}`;
+  card.innerHTML = `
+    <div class="label">${d.name}</div>
+    <div class="value" id="dc-${d.id}-eval">—</div>
+    <div class="meta" id="dc-${d.id}-meta">temp: — | result: —</div>
+  `;
+  card.style.borderLeftColor = d.color;
+  card.style.borderLeftWidth = '3px';
+  deviceGrid.appendChild(card);
+});
+
+// Timeline SVG setup
+const tlSvg = $('#timeline-svg');
+const TL_W = 800, TL_H = 100, TL_M = 10;
+function initTimeline() {
+  tlSvg.innerHTML = '';
+  // Background
+  tlSvg.appendChild(svgEl('rect', {x:0,y:0,width:TL_W,height:TL_H,fill:'var(--bg)',rx:3}));
+  // Axis
+  tlSvg.appendChild(svgEl('line', {x1:TL_M,y1:TL_H/2,x2:TL_W-TL_M,y2:TL_H/2,stroke:'var(--border)', 'stroke-width':1}));
+  // Device lines
+  devices.forEach((d, i) => {
+    const g = svgEl('g', {id:`tl-${i}`});
+    tlSvg.appendChild(g);
+  });
+  // Sync indicator
+  const syncText = svgEl('text', {id:'tl-sync',x:TL_W/2,y:TL_H-5,'text-anchor':'middle',fill:'var(--dim)','font-size':10,'font-family':'var(--mono)'});
+  syncText.textContent = '';
+  tlSvg.appendChild(syncText);
+}
+initTimeline();
+
+let clockT = 0;
+function updateClock() {
+  clockT += 0.05;
+  let allSynced = true;
+  const evalTimes = [];
+
+  devices.forEach(d => {
+    d.update(clockT);
+    evalTimes.push(d.evalTime);
+    // Update card
+    const evalEl = $(`#dc-${d.id}-eval`);
+    const metaEl = $(`#dc-${d.id}-meta`);
+    evalEl.textContent = fmt(d.evalTime * 1000, 1) + 'ms';
+    evalEl.style.color = d.color;
+    metaEl.textContent = `temp: ${fmt(d.temperature,1)}°C | ${d.constraintResult}`;
+  });
+
+  // Check sync: all eval times within 2ms of mean
+  const mean = evalTimes.reduce((a,b)=>a+b,0) / evalTimes.length;
+  const maxDev = Math.max(...evalTimes.map(e => Math.abs(e - mean)));
+  const synced = maxDev < 0.005;
+  
+  const badge = $('#clock-badge');
+  if (synced) {
+    badge.textContent = 'SYNCED';
+    badge.className = 'status-badge synced';
+  } else {
+    badge.textContent = 'DRIFT';
+    badge.className = 'status-badge mismatch';
+  }
+
+  // Draw timeline traces
+  devices.forEach((d, i) => {
+    const g = $(`#tl-${i}`);
+    g.innerHTML = '';
+    if (d.history.length < 2) return;
+    const pts = d.history.slice(-100);
+    const xScale = (TL_W - 2*TL_M) / 100;
+    const yCenter = TL_H / 2;
+    const yScale = 3000; // scale eval time deviation to pixels
+    let pathStr = '';
+    pts.forEach((p, j) => {
+      const x = TL_M + j * xScale;
+      const deviation = (p.evalTime - mean) * yScale;
+      const y = clamp(yCenter + deviation, 5, TL_H - 15);
+      pathStr += (j === 0 ? 'M' : 'L') + `${x},${y}`;
+    });
+    g.appendChild(svgEl('path', {d:pathStr,fill:'none',stroke:d.color,'stroke-width':1.5,opacity:0.8}));
+  });
+
+  // Sync text
+  const syncText = $('#tl-sync');
+  syncText.textContent = synced ? `✦ SYNCED — max drift ${fmt(maxDev*1000,2)}ms` : `max drift: ${fmt(maxDev*1000,2)}ms`;
+  syncText.setAttribute('fill', synced ? 'var(--accent)' : 'var(--red)');
+}
+
+setInterval(updateClock, 50);
+
+// ═══════════════════════════════════════════════════════════
+// SECTION 2: REALITY PARITY CHECKER
+// ═══════════════════════════════════════════════════════════
+const parityDevices = [];
+class ParityDevice {
+  constructor(i) {
+    this.id = i;
+    this.name = `DEV-${i}`;
+    this.honest = true;
+    this.baseEval = 0.055 + i * 0.004;
+    this.thermalK = 0.00018 + i * 0.00002;
+    this.temperature = 50;
+    this.evalTime = this.baseEval;
+    this.confidence = 1.0;
+    this.sigma = 0;
+    this.pass = true;
+    this.readings = [];
+  }
+  update(t) {
+    // Smooth thermal curve
+    this.temperature = 50 + 8 * Math.sin(t * 0.5 + this.id * 0.9);
+    if (this.honest) {
+      // Deterministic: eval_time = f(temperature)
+      this.evalTime = this.baseEval + this.thermalK * this.temperature + Math.sin(t*3+this.id)*0.0005;
+    } else {
+      // Spoofed: random eval time, ignores temperature
+      this.evalTime = 0.040 + Math.random() * 0.050;
+    }
+    this.readings.push({ t, eval: this.evalTime, temp: this.temperature });
+    if (this.readings.length > 30) this.readings.shift();
+    // Parity check: does eval_time match expected thermal curve?
+    const expected = this.baseEval + this.thermalK * this.temperature;
+    const deviation = Math.abs(this.evalTime - expected);
+    this.sigma = deviation / 0.0015; // σ units
+    this.pass = this.sigma < 3.0;
+    this.confidence = clamp(1.0 - this.sigma / 10, 0, 1);
+  }
+}
+for (let i = 0; i < NUM_DEVICES; i++) parityDevices.push(new ParityDevice(i));
+
+// Build toggles
+const toggleRow = $('#parity-toggles');
+parityDevices.forEach(d => {
+  const btn = document.createElement('button');
+  btn.className = 'toggle-btn active-honest';
+  btn.textContent = `${d.name}: honest`;
+  btn.id = `pt-${d.id}`;
+  btn.addEventListener('click', () => {
+    d.honest = !d.honest;
+    btn.textContent = `${d.name}: ${d.honest ? 'honest' : 'spoofed'}`;
+    btn.className = `toggle-btn active-${d.honest ? 'honest' : 'spoofed'}`;
+  });
+  toggleRow.appendChild(btn);
+});
+
+// Build result cards
+const parityResults = $('#parity-results');
+parityDevices.forEach(d => {
+  const card = document.createElement('div');
+  card.className = 'device-card';
+  card.id = `pc-${d.id}`;
+  card.innerHTML = `
+    <div class="label">${d.name}</div>
+    <div class="value pass" id="pc-${d.id}-status">✓ PASS</div>
+    <div class="meta" id="pc-${d.id}-detail">σ=0.00 | conf=100%</div>
+    <div class="conf-bar"><div class="fill" id="pc-${d.id}-bar" style="width:100%;background:var(--accent)"></div></div>
+  `;
+  parityResults.appendChild(card);
+});
+
+let parityT = 0;
+function updateParity() {
+  parityT += 0.25;
+  let allPass = true;
+  parityDevices.forEach(d => {
+    d.update(parityT);
+    if (!d.pass) allPass = false;
+    const statusEl = $(`#pc-${d.id}-status`);
+    const detailEl = $(`#pc-${d.id}-detail`);
+    const barEl = $(`#pc-${d.id}-bar`);
+    statusEl.textContent = d.pass ? '✓ PASS' : '✗ FAIL';
+    statusEl.className = `value ${d.pass ? 'pass' : 'fail'}`;
+    detailEl.textContent = `σ=${fmt(d.sigma,1)} | conf=${fmt(d.confidence*100,0}%`;
+    barEl.style.width = `${d.confidence * 100}%`;
+    barEl.style.background = d.pass ? 'var(--accent)' : 'var(--red)';
+  });
+  const badge = $('#parity-badge');
+  badge.textContent = allPass ? 'ALL CLEAR' : 'SPOOFED DETECTED';
+  badge.className = `status-badge ${allPass ? 'synced' : 'mismatch'}`;
+}
+setInterval(updateParity, 500);
+
+// ═══════════════════════════════════════════════════════════
+// SECTION 3: FOLD COMPRESSION DEMO
+// ═══════════════════════════════════════════════════════════
+const NUM_GENS = 8;
+const generators = [];
+let evaluatedCount = 0;
+
+class Generator {
+  constructor(i) {
+    this.id = i;
+    this.evaluated = false;
+    this.value = null;
+    this.perm = [];
+  }
+  evaluate() {
+    if (this.evaluated) return;
+    this.evaluated = true;
+    // Generate a deterministic permutation from this generator
+    // Use a simple hash to create a permutation of elements 1..8
+    const seed = (this.id + 1) * 7919;
+    this.perm = [0,1,2,3,4,5,6,7];
+    // Fisher-Yates with deterministic seed
+    let s = seed;
+    for (let i = 7; i > 0; i--) {
+      s = (s * 16807 + 12345) % 2147483647;
+      const j = s % (i + 1);
+      [this.perm[i], this.perm[j]] = [this.perm[j], this.perm[i]];
+    }
+    this.value = this.perm.reduce((a, v, i) => a + v * Math.pow(8, i), 0);
+    evaluatedCount++;
+    updateFoldUI();
+  }
+}
+for (let i = 0; i < NUM_GENS; i++) generators.push(new Generator(i));
+
+const genGrid = $('#gen-grid');
+generators.forEach(g => {
+  const btn = document.createElement('button');
+  btn.className = 'toggle-btn';
+  btn.id = `gen-${g.id}`;
+  btn.innerHTML = `G<sub>${g.id}</sub>`;
+  btn.style.fontSize = '1rem';
+  btn.style.padding = '.5rem';
+  btn.style.minWidth = '50px';
+  btn.style.minHeight = '50px';
+  btn.addEventListener('click', () => {
+    g.evaluate();
+    btn.classList.add('active-honest');
+    btn.innerHTML = `G<sub>${g.id}</sub><br><span style="font-size:.6rem">✓</span>`;
+  });
+  genGrid.appendChild(btn);
+});
+
+// XOR parity visualization
+const DRIVE_COUNT = 7;
+let xorData = [];
+let xorParity = 0;
+let driveDead = -1;
+
+function initXOR() {
+  xorData = [];
+  for (let i = 0; i < DRIVE_COUNT; i++) {
+    xorData.push(Math.floor(Math.random() * 255));
+  }
+  xorParity = xorData.reduce((a, b) => a ^ b, 0);
+  driveDead = -1;
+  renderXOR();
+}
+initXOR();
+
+function renderXOR() {
+  const viz = $('#xor-viz');
+  viz.innerHTML = '';
+  xorData.forEach((d, i) => {
+    if (i > 0) viz.appendChild(Object.assign(document.createElement('span'), {className:'xor-arrow',textContent:'⊕'}));
+    const div = document.createElement('div');
+    div.className = `xor-drive${i === driveDead ? ' dead' : ''}`;
+    div.textContent = `D${i}\n${i === driveDead ? '??' : d}`;
+    div.style.whiteSpace = 'pre';
+    viz.appendChild(div);
+  });
+  // Parity
+  viz.appendChild(Object.assign(document.createElement('span'), {className:'xor-arrow',textContent:'⊕'}));
+  const pDiv = document.createElement('div');
+  pDiv.className = 'xor-drive parity';
+  pDiv.textContent = `P\n${xorParity}`;
+  pDiv.style.whiteSpace = 'pre';
+  viz.appendChild(pDiv);
+
+  // If a drive is dead, show rebuild
+  if (driveDead >= 0) {
+    const rebuilt = xorData.reduce((a, b, i) => i === driveDead ? a : a ^ b, xorParity);
+    viz.appendChild(Object.assign(document.createElement('span'), {className:'xor-arrow',textContent:'='}));
+    const rDiv = document.createElement('div');
+    rDiv.className = 'xor-drive xor-result';
+    rDiv.textContent = `D${driveDead}'\n${rebuilt}`;
+    rDiv.style.whiteSpace = 'pre';
+    viz.appendChild(rDiv);
+  }
+}
+
+$('#xor-kill-btn').addEventListener('click', () => {
+  if (driveDead >= 0) return;
+  driveDead = 4; // kill drive 5 (index 4)
+  $('#xor-kill-btn').style.display = 'none';
+  $('#xor-rebuild-btn').style.display = '';
+  renderXOR();
+});
+
+$('#xor-rebuild-btn').addEventListener('click', () => {
+  // Rebuild: XOR of all surviving + parity
+  const rebuilt = xorData.reduce((a, b, i) => i === driveDead ? a : a ^ b, xorParity);
+  xorData[driveDead] = rebuilt;
+  driveDead = -1;
+  $('#xor-kill-btn').style.display = '';
+  $('#xor-rebuild-btn').style.display = 'none';
+  renderXOR();
+});
+
+$('#fold-reset-btn').addEventListener('click', () => {
+  generators.forEach(g => { g.evaluated = false; g.value = null; g.perm = []; });
+  evaluatedCount = 0;
+  generators.forEach((g, i) => {
+    const btn = $(`#gen-${i}`);
+    btn.classList.remove('active-honest');
+    btn.innerHTML = `G<sub>${i}</sub>`;
+  });
+  initXOR();
+  updateFoldUI();
+});
+
+function updateFoldUI() {
+  $('#fs-eval').textContent = `${evaluatedCount} / ${NUM_GENS}`;
+  const full = 40320;
+  const compressed = Math.max(1, evaluatedCount);
+  const ratio = evaluatedCount > 0 ? (full / compressed).toFixed(0) : '—';
+  $('#fs-ratio').textContent = evaluatedCount > 0 ? `${ratio}:1` : '—';
+}
+
+// ═══════════════════════════════════════════════════════════
+// SECTION 4: SNAP LUT COMPARISON
+// ═══════════════════════════════════════════════════════════
+
+// Generate Pythagorean integer vectors (a, b) with gcd=1, sorted by angle
+function pythagoreanDirections(maxR) {
+  const dirs = [];
+  for (let a = -maxR; a <= maxR; a++) {
+    for (let b = -maxR; b <= maxR; b++) {
+      if (a === 0 && b === 0) continue;
+      if (gcd(Math.abs(a), Math.abs(b)) !== 1) continue;
+      dirs.push({ a, b, angle: Math.atan2(b, a) });
+    }
+  }
+  dirs.sort((a, b) => a.angle - b.angle);
+  return dirs;
+}
+
+// Generate Eisenstein integer directions on hexagonal lattice
+function eisensteinDirections(maxR) {
+  const dirs = [];
+  // Eisenstein integers: z = a + bω where ω = e^(2πi/3)
+  // In cartesian: (a - b/2, b*√3/2)
+  const sqrt3_2 = Math.sqrt(3) / 2;
+  for (let a = -maxR; a <= maxR; a++) {
+    for (let b = -maxR; b <= maxR; b++) {
+      if (a === 0 && b === 0) continue;
+      const x = a - b / 2;
+      const y = b * sqrt3_2;
+      const g = eGcd(Math.abs(a), Math.abs(b));
+      if (g !== 1) continue;
+      dirs.push({ a, b, x, y, angle: Math.atan2(y, x) });
+    }
+  }
+  dirs.sort((a, b) => a.angle - b.angle);
+  return dirs;
+}
+
+function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
+function eGcd(a, b) {
+  // Eisenstein GCD: gcd is the Euclidean GCD in Z[ω]
+  // Simplified: use regular GCD of |a|, |b|
+  return gcd(a, b);
+}
+
+// Build snap LUTs with budget of 1024 entries
+const PYTH_BUDGET = 48;
+const EIS_BUDGET = 402;
+
+const pythDirs = pythagoreanDirections(12).slice(0, PYTH_BUDGET);
+const eisDirs = eisensteinDirections(20).slice(0, EIS_BUDGET);
+
+// Compute average margin
+function avgMargin(dirs) {
+  let total = 0;
+  for (let i = 0; i < dirs.length; i++) {
+    const next = dirs[(i + 1) % dirs.length];
+    const prev = dirs[(i - 1 + dirs.length) % dirs.length];
+    const gap1 = Math.abs(next.angle - dirs[i].angle);
+    const gap2 = Math.abs(dirs[i].angle - prev.angle);
+    total += Math.min(gap1, gap2);
+  }
+  return (total / dirs.length) * 180 / Math.PI;
+}
+
+const pythAvgMargin = avgMargin(pythDirs);
+const eisAvgMargin = avgMargin(eisDirs);
+
+function findNearest(angle, dirs) {
+  let best = 0, bestDist = Infinity;
+  dirs.forEach((d, i) => {
+    let diff = Math.abs(angle - d.angle);
+    if (diff > Math.PI) diff = 2 * Math.PI - diff;
+    if (diff < bestDist) { bestDist = diff; best = i; }
+  });
+  return { index: best, dir: dirs[best], margin: bestDist * 180 / Math.PI };
+}
+
+// Render snap SVGs
+function renderSnapPyth(targetAngle) {
+  const svg = $('#snap-pyth-svg');
+  svg.innerHTML = '';
+  const R = 90;
+  // Circle
+  svg.appendChild(svgEl('circle', {cx:0,cy:0,r:R,fill:'none',stroke:'var(--border)','stroke-width':0.5}));
+  // Square grid hint
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:R*Math.cos(a),y2:R*Math.sin(a),stroke:'var(--border)','stroke-width':0.3,'stroke-dasharray':'2,4'}));
+  }
+  // Direction dots
+  pythDirs.forEach((d, i) => {
+    const x = R * Math.cos(d.angle) * 0.9;
+    const y = R * Math.sin(d.angle) * 0.9;
+    svg.appendChild(svgEl('circle', {cx:x,y:y,r:2.5,fill:'#ffcc00',opacity:0.7}));
+  });
+  // Target line
+  if (targetAngle !== undefined) {
+    const hit = findNearest(targetAngle, pythDirs);
+    const hx = R * Math.cos(hit.dir.angle);
+    const hy = R * Math.sin(hit.dir.angle);
+    // Line to target
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:R*Math.cos(targetAngle),y2:R*Math.sin(targetAngle),stroke:'var(--text)','stroke-width':0.5,'stroke-dasharray':'3,3'}));
+    // Line to snap point
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:hx,y2:hy,stroke:'#ffcc00','stroke-width':1.5}));
+    svg.appendChild(svgEl('circle', {cx:hx,cy:hy,r:4,fill:'#ffcc00'}));
+    // Angle arc
+    const arcR = 25;
+    const arcStart = Math.min(targetAngle, hit.dir.angle);
+    const arcEnd = Math.max(targetAngle, hit.dir.angle);
+    const arcDiff = arcEnd - arcStart;
+    if (arcDiff > 0.01) {
+      const sx = arcR * Math.cos(arcStart), sy = arcR * Math.sin(arcStart);
+      const ex = arcR * Math.cos(arcEnd), ey = arcR * Math.sin(arcEnd);
+      svg.appendChild(svgEl('path', {
+        d: `M${sx},${sy} A${arcR},${arcR} 0 ${arcDiff > Math.PI ? 1 : 0},1 ${ex},${ey}`,
+        fill: 'none', stroke: '#ffcc00', 'stroke-width': 1, opacity: 0.6
+      }));
+    }
+  }
+}
+
+function renderSnapEis(targetAngle) {
+  const svg = $('#snap-eis-svg');
+  svg.innerHTML = '';
+  const R = 90;
+  // Circle
+  svg.appendChild(svgEl('circle', {cx:0,cy:0,r:R,fill:'none',stroke:'var(--border)','stroke-width':0.5}));
+  // Hex grid hint
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:R*Math.cos(a),y2:R*Math.sin(a),stroke:'var(--border)','stroke-width':0.3,'stroke-dasharray':'2,4'}));
+  }
+  // Direction dots
+  eisDirs.forEach((d, i) => {
+    const x = R * Math.cos(d.angle) * 0.9;
+    const y = R * Math.sin(d.angle) * 0.9;
+    svg.appendChild(svgEl('circle', {cx:x,y:y,r:1.5,fill:'var(--accent)',opacity:0.6}));
+  });
+  // Target line
+  if (targetAngle !== undefined) {
+    const hit = findNearest(targetAngle, eisDirs);
+    const hx = R * Math.cos(hit.dir.angle);
+    const hy = R * Math.sin(hit.dir.angle);
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:R*Math.cos(targetAngle),y2:R*Math.sin(targetAngle),stroke:'var(--text)','stroke-width':0.5,'stroke-dasharray':'3,3'}));
+    svg.appendChild(svgEl('line', {x1:0,y1:0,x2:hx,y2:hy,stroke:'var(--accent)','stroke-width':1.5}));
+    svg.appendChild(svgEl('circle', {cx:hx,cy:hy,r:4,fill:'var(--accent)'}));
+  }
+}
+
+// Slider handler
+const snapSlider = $('#snap-slider');
+let currentSnapAngle = 0;
+function updateSnap() {
+  const val = parseFloat(snapSlider.value) / 10; // 0-360 degrees
+  currentSnapAngle = val * Math.PI / 180;
+  $('#snap-angle').textContent = fmt(val, 1) + '°';
+  
+  const pythHit = findNearest(currentSnapAngle, pythDirs);
+  const eisHit = findNearest(currentSnapAngle, eisDirs);
+  
+  $('#snap-pyth-hit').textContent = fmt(pythHit.dir.angle * 180 / Math.PI, 2) + '°';
+  $('#snap-eis-hit').textContent = fmt(eisHit.dir.angle * 180 / Math.PI, 2) + '°';
+  $('#snap-pyth-margin').textContent = fmt(pythHit.margin, 2) + '°';
+  $('#snap-eis-margin').textContent = fmt(eisHit.margin, 2) + '°';
+  
+  renderSnapPyth(currentSnapAngle);
+  renderSnapEis(currentSnapAngle);
+}
+snapSlider.addEventListener('input', updateSnap);
+
+// Initial render
+$('#snap-pyth').textContent = `${pythDirs.length} directions`;
+$('#snap-eis').textContent = `${eisDirs.length} directions`;
+$('#snap-ratio').textContent = `${(eisDirs.length / pythDirs.length).toFixed(1)}×`;
+renderSnapPyth();
+renderSnapEis();
+updateSnap();
+</script>
+</body>
+</html>
