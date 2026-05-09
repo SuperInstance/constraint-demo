@@ -1,5 +1,15 @@
 # constraint-demo — Fleet Constraint Awareness, in Your Browser
 
+
+## Meta
+
+**Domain:** constraint-theory
+**Depends on:** —
+**Depended by:** —
+**Implements:** Fleet Constraint Awareness, in Your Browser — physics clock, reality parity, fol...
+**Related:** —
+
+
 Open index.html. Watch physics become a clock. Watch code become an attestation.
 Watch N! states compress to N-1. Watch Eisenstein snap 7× tighter than Pythagorean.
 
